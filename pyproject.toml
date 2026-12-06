@@ -1,0 +1,41 @@
+[project]
+name = "agent-from-scratch"
+version = "0.1.0"
+description = "A tool-using support-ticket agent, built without a framework"
+readme = "README.md"
+authors = [
+    { name = "Daivik Patel", email = "work.daivik@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.29.0",
+    "openai>=3.65.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+]
+
+[project.scripts]
+agent-from-scratch = "agent_from_scratch:main"
+
+[build-system]
+requires = ["uv_build>=0.11.29,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E","F","I","UP","B","SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["live: calls the real OpenAI API"]
+addopts = "-m 'not live'"
