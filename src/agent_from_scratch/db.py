@@ -17,7 +17,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS tickets (
 
 
 def connect(db_path: str) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, check_same_thread=False)  # tools run in a worker thread
     conn.row_factory = sqlite3.Row  # rows behave like dicts: row["subject"]
     conn.execute(SCHEMA)
     return conn

@@ -1,10 +1,12 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
 
 from agent_from_scratch.agent import run_agent
 from agent_from_scratch.config import Settings
+from agent_from_scratch.registry import TOOLS
 
 
 def call(name, args, call_id="c1"):
@@ -28,8 +30,8 @@ class FakeClient:
 
 
 @pytest.fixture
-def settings():
-    return Settings(openai_api_key="test", max_steps=3)
+def settings(tmp_path):
+    return Settings(openai_api_key="test", max_steps=3, trace_path=str(tmp_path / "t.jsonl"))
 
 
 def test_one_tool_call_then_final_answer(seeded, settings):
@@ -59,3 +61,37 @@ def test_bad_tool_args_go_back_to_model_not_crash(seeded, settings):
     client = FakeClient([NS(output=[call("get_ticket", {"ticket_id": 0})]), answer("Bad id")])
     assert run_agent("ticket 0?", seeded, client, settings) == "Bad id"
     assert "error" in json.loads(client.sent[1]["input"][-1]["output"])
+
+
+def test_stops_after_two_failures_in_a_row(seeded, settings, monkeypatch):
+    def boom(_conn, _args):
+        raise RuntimeError("db is down")
+
+    monkeypatch.setitem(TOOLS, "get_ticket", (TOOLS["get_ticket"][0], boom))
+    bad = [NS(output=[call("get_ticket", {"ticket_id": 1})]) for _ in range(2)]
+    client = FakeClient(bad)
+    out = run_agent("ticket 99999?", seeded, client, settings)
+    assert out.startswith("Stopped after 2 tool failures") and len(client.sent) == 2
+
+
+def test_not_found_is_not_a_failure(seeded, settings):
+    missing = [NS(output=[call("get_ticket", {"ticket_id": 99999})]) for _ in range(2)]
+    client = FakeClient([*missing, answer("No such ticket")])
+    assert run_agent("ticket 99999?", seeded, client, settings) == "No such ticket"
+
+
+def test_a_success_resets_the_failure_count(seeded, settings):
+    bad = NS(output=[call("get_ticket", {"ticket_id": 0})])  # fails validation (ge=1)
+    good = NS(output=[call("get_ticket", {"ticket_id": 1})])
+    client = FakeClient([bad, good, bad, answer("Done")])  # fail, ok, fail: never 2 in a row
+    four_steps = settings.model_copy(update={"max_steps": 4})
+    assert run_agent("q", seeded, client, four_steps) == "Done"
+
+
+def test_trace_has_one_line_per_event(seeded, settings):
+    search = NS(output=[call("search_tickets", {"query": "VPN"})])
+    run_agent("find VPN tickets", seeded, FakeClient([search, answer("Found #42")]), settings)
+    lines = [json.loads(x) for x in Path(settings.trace_path).read_text().splitlines()]
+    assert [x["event"] for x in lines] == ["start", "tool", "final"]
+    assert lines[1]["name"] == "search_tickets" and lines[1]["ok"] and lines[1]["step"] == 1
+    assert len({x["run"] for x in lines}) == 1  # all lines share one run id

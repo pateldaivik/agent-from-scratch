@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 from pydantic import BaseModel, ValidationError
 
@@ -15,6 +16,9 @@ TOOLS: dict[str, tuple[type[BaseModel], Callable[[sqlite3.Connection, BaseModel]
     "create_ticket": (T.CreateTicketArgs, T.create_ticket),
     "kb_lookup": (T.KbLookupArgs, lambda _conn, args: T.kb_lookup(args)),
 }
+
+# Tools run in worker threads so we can stop *waiting* for a slow one (Python can't kill a thread).
+_POOL = ThreadPoolExecutor(max_workers=4)
 
 
 def tool_schemas() -> list[dict]:
@@ -30,7 +34,7 @@ def tool_schemas() -> list[dict]:
     ]
 
 
-def run_tool(conn: sqlite3.Connection, name: str, arguments: str) -> str:
+def run_tool(conn: sqlite3.Connection, name: str, arguments: str, timeout: float = 5.0) -> str:
     """Validate the model's JSON arguments, run the tool, return JSON text for the model."""
     if name not in TOOLS:
         return json.dumps({"error": f"unknown tool '{name}'. Available: {list(TOOLS)}"})
@@ -39,4 +43,10 @@ def run_tool(conn: sqlite3.Connection, name: str, arguments: str) -> str:
         args = model.model_validate_json(arguments)
     except ValidationError as e:  # bad args go back to the model so it can fix its call
         return json.dumps({"error": e.errors(include_url=False, include_context=False)})
-    return json.dumps(fn(conn, args), default=str)
+    try:
+        result = _POOL.submit(fn, conn, args).result(timeout=timeout)
+    except TimeoutError:  # the model hears "too slow" and can try something else
+        return json.dumps({"error": f"{name} timed out after {timeout}s"})
+    except Exception as e:  # a crashing tool becomes a message the model can react to
+        return json.dumps({"error": f"{type(e).__name__}: {e}"})
+    return json.dumps(result, default=str)
