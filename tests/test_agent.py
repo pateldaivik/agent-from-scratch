@@ -2,36 +2,10 @@ import json
 from pathlib import Path
 from types import SimpleNamespace as NS
 
-import pytest
+from fakes import FakeClient, answer, call
 
 from agent_from_scratch.agent import run_agent
-from agent_from_scratch.config import Settings
 from agent_from_scratch.registry import TOOLS
-
-
-def call(name, args, call_id="c1"):
-    return NS(type="function_call", name=name, arguments=json.dumps(args), call_id=call_id)
-
-
-def answer(text):
-    return NS(output=[NS(type="message")], output_text=text)
-
-
-class FakeClient:
-    """Plays back scripted model responses and records what it was sent."""
-
-    def __init__(self, script):
-        self.script, self.sent = list(script), []
-        self.responses = self
-
-    def create(self, **kwargs):
-        self.sent.append(kwargs)
-        return self.script.pop(0)
-
-
-@pytest.fixture
-def settings(tmp_path):
-    return Settings(openai_api_key="test", max_steps=3, trace_path=str(tmp_path / "t.jsonl"))
 
 
 def test_one_tool_call_then_final_answer(seeded, settings):
@@ -51,7 +25,8 @@ def test_answer_without_tools_makes_one_call(seeded, settings):
 
 
 def test_stops_at_max_steps(seeded, settings):
-    looping = [NS(output=[call("kb_lookup", {"topic": "vpn"})]) for _ in range(3)]
+    topics = ("vpn", "refund", "login")  # different args each step, so only max_steps can stop it
+    looping = [NS(output=[call("kb_lookup", {"topic": t})]) for t in topics]
     client = FakeClient(looping)
     out = run_agent("loop forever", seeded, client, settings)
     assert out.startswith("Stopped after 3 steps") and len(client.sent) == 3

@@ -45,7 +45,7 @@ class GetTicketArgs(BaseModel):
 def get_ticket(conn: sqlite3.Connection, args: GetTicketArgs) -> dict:
     row = conn.execute("SELECT * FROM tickets WHERE id = ?", (args.ticket_id,)).fetchone()
     if row is None:  # an error the model can act on, not an exception
-        return {"error": f"ticket {args.ticket_id} not found"}
+        return {"found": False, "ticket_id": args.ticket_id}
     return dict(row)
 
 
@@ -65,6 +65,16 @@ def create_ticket(conn: sqlite3.Connection, args: CreateTicketArgs) -> dict:
             (args.subject, args.body, args.queue, args.priority),
         )
     return {"id": cur.lastrowid, "status": "open"}
+
+
+class AskUserArgs(BaseModel):
+    """Ask the user one clarifying question. Use it when the request is ambiguous."""
+
+    question: str = Field(min_length=5, description="One short question, e.g. 'Which ticket?'")
+
+
+def ask_user(args: AskUserArgs) -> dict:
+    return {"asked": args.question}  # the loop ends the run and shows this to the user
 
 
 # Stub knowledge base: same interface a real one would have (later: embeddings search over docs).
