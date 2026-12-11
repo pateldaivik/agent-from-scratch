@@ -15,6 +15,7 @@ TOOLS: dict[str, tuple[type[BaseModel], Callable[[sqlite3.Connection, BaseModel]
     "get_ticket": (T.GetTicketArgs, T.get_ticket),
     "create_ticket": (T.CreateTicketArgs, T.create_ticket),
     "kb_lookup": (T.KbLookupArgs, lambda _conn, args: T.kb_lookup(args)),
+    "ask_user": (T.AskUserArgs, lambda _conn, args: T.ask_user(args)),
 }
 
 # Tools run in worker threads so we can stop *waiting* for a slow one (Python can't kill a thread).
